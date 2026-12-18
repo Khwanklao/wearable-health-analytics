@@ -56,7 +56,25 @@ with sim_col1:
     target_dist = c2.slider("Distance (km)", min_value=2.0, max_value=15.0, value=5.0, step=0.5)
 
     c3, c4 = st.columns(2)
-    target_cadence = c3.slider("Cadence (spm)", min_value=160, max_value=195, value=174, step=1)
+    cadence_series = ml_df["cadence_spm"].dropna()
+    if not cadence_series.empty:
+        cad_min = max(120, (int(cadence_series.min()) // 5) * 5)
+        cad_max = min(210, ((int(cadence_series.max()) + 4) // 5) * 5)
+        median_cadence = int(round(float(cadence_series.median())))
+    else:
+        cad_min, cad_max, median_cadence = 130, 200, 174
+    if cad_min >= cad_max:
+        cad_min, cad_max = 130, 200
+    default_cad_low = max(cad_min, min(cad_max, median_cadence - 5))
+    default_cad_high = max(default_cad_low, min(cad_max, median_cadence + 5))
+
+    cad_low, cad_high = c3.slider(
+        "Cadence Range (spm)",
+        min_value=cad_min,
+        max_value=cad_max,
+        value=(default_cad_low, default_cad_high),
+        step=1,
+    )
     latest_fatigue = float(daily.iloc[-1]["fatigue_atl"])
     latest_fitness = float(daily.iloc[-1]["fitness_ctl"])
     current_fatigue = c4.slider(
@@ -67,19 +85,28 @@ with sim_col1:
         step=1.0,
     )
 
-input_df = pd.DataFrame([{
-    "avg_pace_min_km": target_pace,
-    "distance_km": target_dist,
-    "cadence_spm": target_cadence,
-    "pre_run_fitness": latest_fitness,
-    "pre_run_fatigue": current_fatigue,
-}])
-pred_hr = float(results["model"].predict(input_df[FEATURES])[0])
-pred_zone = get_hr_zone(pred_hr)
+cad_mid = (cad_low + cad_high) / 2.0
+input_df = pd.DataFrame([
+    {
+        "avg_pace_min_km": target_pace,
+        "distance_km": target_dist,
+        "cadence_spm": cad_val,
+        "pre_run_fitness": latest_fitness,
+        "pre_run_fatigue": current_fatigue,
+    }
+    for cad_val in (cad_low, cad_mid, cad_high)
+])
+preds = results["model"].predict(input_df[FEATURES])
+pred_hr_low, pred_hr_mid, pred_hr_high = float(preds[0]), float(preds[1]), float(preds[2])
+low_hr = round(min(pred_hr_low, pred_hr_high))
+high_hr = round(max(pred_hr_low, pred_hr_high))
+pred_zone = get_hr_zone(pred_hr_mid)
 
 with sim_col2:
     st.metric("Planned Pace", f"{format_pace(target_pace)} /km")
-    st.metric("Predicted Avg HR", f"{pred_hr:.0f} bpm")
+    st.metric("Predicted Avg HR", f"{round(pred_hr_mid)} bpm")
+    if low_hr != high_hr:
+        st.caption(f"Range: {low_hr}–{high_hr} bpm for {cad_low}–{cad_high} spm")
     st.info(f"**Estimated Intensity:** {pred_zone}")
 
 st.divider()
