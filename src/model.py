@@ -38,11 +38,22 @@ def prepare_ml_dataset(workouts: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFr
     return ml_df
 
 
+def _compute_time_decay_weights(
+    dates: pd.Series, half_life_days: float = 90.0
+) -> np.ndarray:
+    """Compute mean-normalized exponential time-decay sample weights favoring recent runs."""
+    age_days = (dates.max() - dates).dt.days.astype(float)
+    weights = np.power(0.5, age_days / half_life_days)
+    weights = weights / weights.mean()
+    return weights.to_numpy(dtype=float)
+
+
 def train_hr_model(workouts: pd.DataFrame, daily: pd.DataFrame) -> dict:
     """Train a Ridge Regression pipeline with TimeSeriesSplit cross-validation."""
     ml_df = prepare_ml_dataset(workouts, daily)
     X = ml_df[FEATURES]
     y = ml_df["avg_hr"]
+    dates = ml_df["date"]
 
     pipeline = Pipeline([
         ("scaler", StandardScaler()),
@@ -54,13 +65,19 @@ def train_hr_model(workouts: pd.DataFrame, daily: pd.DataFrame) -> dict:
     maes, r2s = [], []
 
     for train_idx, test_idx in tscv.split(X):
-        pipeline.fit(X.iloc[train_idx], y.iloc[train_idx])
+        train_weights = _compute_time_decay_weights(dates.iloc[train_idx])
+        pipeline.fit(
+            X.iloc[train_idx],
+            y.iloc[train_idx],
+            ridge__sample_weight=train_weights,
+        )
         preds = pipeline.predict(X.iloc[test_idx])
         maes.append(mean_absolute_error(y.iloc[test_idx], preds))
         r2s.append(r2_score(y.iloc[test_idx], preds))
 
     # เทรนโมเดลตัวจริงด้วยข้อมูลทั้งหมดเพื่อใช้ทำนายใน Simulator
-    pipeline.fit(X, y)
+    full_weights = _compute_time_decay_weights(dates)
+    pipeline.fit(X, y, ridge__sample_weight=full_weights)
     ml_df["predicted_hr"] = pipeline.predict(X).round(1)
 
     coef_df = pd.DataFrame({

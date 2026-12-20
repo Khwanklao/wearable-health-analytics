@@ -34,7 +34,7 @@ workouts, daily, results = load_and_train()
 ml_df = results["data"]
 
 st.title("🤖 ML Heart Rate & Performance Predictor")
-st.caption("Ridge Regression trained with 5-Fold TimeSeriesSplit (leakage-free pre-run fatigue features)")
+st.caption("Ridge Regression trained with 5-Fold TimeSeriesSplit & 90-day time-decay weighting (leakage-free pre-run fatigue features)")
 
 # --- Model Metrics ---
 m1, m2, m3 = st.columns(3)
