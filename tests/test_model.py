@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.model_selection import TimeSeriesSplit
 
 from src.metrics import compute_training_load
 from src.model import (
@@ -108,7 +109,7 @@ class TestPrepareAndTrainHrModel:
         workouts, daily = compute_training_load(raw_df)
         results = train_hr_model(workouts, daily)
 
-        expected_keys = {"model", "data", "cv_mae", "cv_r2", "feature_importance"}
+        expected_keys = {"model", "data", "cv_mae", "cv_r2", "feature_importance", "oof_results"}
         assert set(results.keys()) == expected_keys
 
         assert isinstance(results["cv_mae"], float)
@@ -133,6 +134,63 @@ class TestPrepareAndTrainHrModel:
         assert pred.shape == (1,)
         assert np.isfinite(float(pred[0]))
         assert 80.0 <= float(pred[0]) <= 220.0
+
+    def test_train_hr_model_oof_results_structure_and_values(self):
+        raw_df = _make_synthetic_workouts(n_runs=60)
+        workouts, daily = compute_training_load(raw_df)
+        results = train_hr_model(workouts, daily)
+
+        oof = results["oof_results"]
+        assert isinstance(oof, pd.DataFrame)
+
+        expected_cols = {
+            "fold",
+            "date",
+            "avg_pace_min_km",
+            "distance_km",
+            "cadence_spm",
+            "actual_hr",
+            "predicted_hr",
+            "residual",
+            "abs_error",
+            "workout_type",
+        }
+        assert expected_cols.issubset(oof.columns)
+
+        expected_rows = sum(
+            len(test_idx) for _, test_idx in TimeSeriesSplit(n_splits=5).split(workouts)
+        )
+        assert len(oof) == expected_rows
+        assert set(oof["fold"].unique()) == {1, 2, 3, 4, 5}
+
+        check_cols = ["actual_hr", "predicted_hr", "residual", "abs_error"]
+        assert oof[check_cols].isna().sum().sum() == 0
+
+        np.testing.assert_allclose(
+            oof["residual"],
+            oof["actual_hr"] - oof["predicted_hr"],
+            rtol=1e-12,
+            atol=1e-12,
+        )
+        np.testing.assert_allclose(
+            oof["abs_error"],
+            oof["residual"].abs(),
+            rtol=1e-12,
+            atol=1e-12,
+        )
+
+        # Mean of per-fold OOF MAEs must match reported cv_mae
+        fold_maes = oof.groupby("fold")["abs_error"].mean()
+        assert float(fold_maes.mean()) == pytest.approx(results["cv_mae"], rel=1e-12)
+
+    def test_train_hr_model_oof_results_without_workout_type(self):
+        raw_df = _make_synthetic_workouts(n_runs=60).drop(columns=["workout_type"])
+        workouts, daily = compute_training_load(raw_df)
+        results = train_hr_model(workouts, daily)
+
+        oof = results["oof_results"]
+        assert "workout_type" not in oof.columns
+        assert not oof["residual"].isna().any()
 
 
 def test_get_hr_zone_classifications():

@@ -145,6 +145,82 @@ with right_col:
     )
     st.plotly_chart(fig_perf, use_container_width=True)
 
+st.divider()
+
+# --- Chart 3: Aerobic Efficiency Trend ---
+st.subheader("Aerobic Efficiency Trend (Speed / Avg HR)")
+if filtered_workouts.empty:
+    st.info("Select at least one workout type in the sidebar to view Aerobic Efficiency.")
+else:
+    eff_df = filtered_workouts.sort_values("date").copy()
+    eff_df["ef_rolling"] = eff_df["efficiency_factor"].rolling(window=10, min_periods=1).mean().round(3)
+
+    eff_latest = eff_df["date"].max()
+    eff_cutoff = eff_latest - pd.Timedelta(days=90)
+    recent_eff = eff_df[eff_df["date"] > eff_cutoff]
+    earlier_eff = eff_df[eff_df["date"] <= eff_cutoff]
+
+    eff_chart_col, eff_kpi_col = st.columns([3, 1])
+
+    with eff_chart_col:
+        fig_eff = px.scatter(
+            eff_df,
+            x="date",
+            y="efficiency_factor",
+            color="workout_type",
+            hover_data={
+                "date": "|%Y-%m-%d",
+                "avg_pace_min_km": ":.2f",
+                "avg_hr": True,
+                "distance_km": ":.2f",
+                "efficiency_factor": ":.3f",
+            },
+            labels={
+                "date": "Date",
+                "efficiency_factor": "Efficiency Factor (m/min per bpm)",
+                "workout_type": "Type",
+            },
+        )
+        fig_eff.add_trace(
+            go.Scatter(
+                x=eff_df["date"],
+                y=eff_df["ef_rolling"],
+                mode="lines",
+                name="10-Run Rolling Avg",
+                line=dict(color="#00CC96", width=2.5),
+            )
+        )
+        fig_eff.update_layout(
+            height=360,
+            margin=dict(l=10, r=10, t=20, b=10),
+            legend=dict(orientation="h", y=1.12),
+        )
+        st.plotly_chart(fig_eff, use_container_width=True)
+
+    with eff_kpi_col:
+        recent_mean = float(recent_eff["efficiency_factor"].mean())
+        if not earlier_eff.empty:
+            earlier_mean = float(earlier_eff["efficiency_factor"].mean())
+            pct_delta = ((recent_mean - earlier_mean) / earlier_mean) * 100.0 if earlier_mean > 0 else 0.0
+            st.metric(
+                "Recent 90d Mean EF",
+                f"{recent_mean:.3f}",
+                f"{pct_delta:+.1f}% vs earlier",
+            )
+            st.metric("Earlier Runs Mean EF", f"{earlier_mean:.3f}")
+            st.caption(
+                f"Recent 90d: {len(recent_eff)} runs · Earlier: {len(earlier_eff)} runs. "
+                "Higher Efficiency Factor indicates faster running speed per heartbeat."
+            )
+        else:
+            st.metric("Overall Mean EF", f"{recent_mean:.3f}")
+            st.caption(
+                f"{len(eff_df)} runs within the last 90 days. "
+                "More than 90 days of history is needed to compare against earlier runs."
+            )
+
+st.divider()
+
 # --- Recent Workouts Table ---
 st.subheader("Recent Workouts")
 display_df = filtered_workouts.sort_values("date", ascending=False).head(10).copy()
