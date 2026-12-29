@@ -63,8 +63,10 @@ def train_hr_model(workouts: pd.DataFrame, daily: pd.DataFrame) -> dict:
     # TimeSeriesSplit เพื่อทดสอบโมเดลตามลำดับเวลาจริง
     tscv = TimeSeriesSplit(n_splits=5)
     maes, r2s = [], []
+    oof_frames = []
+    has_workout_type = "workout_type" in ml_df.columns
 
-    for train_idx, test_idx in tscv.split(X):
+    for fold_idx, (train_idx, test_idx) in enumerate(tscv.split(X), start=1):
         train_weights = _compute_time_decay_weights(dates.iloc[train_idx])
         pipeline.fit(
             X.iloc[train_idx],
@@ -72,8 +74,28 @@ def train_hr_model(workouts: pd.DataFrame, daily: pd.DataFrame) -> dict:
             ridge__sample_weight=train_weights,
         )
         preds = pipeline.predict(X.iloc[test_idx])
-        maes.append(mean_absolute_error(y.iloc[test_idx], preds))
-        r2s.append(r2_score(y.iloc[test_idx], preds))
+        actuals = y.iloc[test_idx].to_numpy(dtype=float)
+        residuals = actuals - preds
+
+        maes.append(mean_absolute_error(actuals, preds))
+        r2s.append(r2_score(actuals, preds))
+
+        fold_df = pd.DataFrame({
+            "fold": fold_idx,
+            "date": ml_df["date"].iloc[test_idx].to_numpy(),
+            "avg_pace_min_km": ml_df["avg_pace_min_km"].iloc[test_idx].to_numpy(dtype=float),
+            "distance_km": ml_df["distance_km"].iloc[test_idx].to_numpy(dtype=float),
+            "cadence_spm": ml_df["cadence_spm"].iloc[test_idx].to_numpy(dtype=float),
+            "actual_hr": actuals,
+            "predicted_hr": preds.astype(float),
+            "residual": residuals.astype(float),
+            "abs_error": np.abs(residuals).astype(float),
+        })
+        if has_workout_type:
+            fold_df["workout_type"] = ml_df["workout_type"].iloc[test_idx].to_numpy()
+        oof_frames.append(fold_df)
+
+    oof_results = pd.concat(oof_frames, ignore_index=True)
 
     # เทรนโมเดลตัวจริงด้วยข้อมูลทั้งหมดเพื่อใช้ทำนายใน Simulator
     full_weights = _compute_time_decay_weights(dates)
@@ -91,6 +113,7 @@ def train_hr_model(workouts: pd.DataFrame, daily: pd.DataFrame) -> dict:
         "cv_mae": float(np.mean(maes)),
         "cv_r2": float(np.mean(r2s)),
         "feature_importance": coef_df,
+        "oof_results": oof_results,
     }
 
 
