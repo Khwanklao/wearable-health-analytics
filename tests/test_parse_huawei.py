@@ -176,8 +176,31 @@ class TestDetailAndClassificationHelpers:
         assert drift > 0.0
         assert cv == pytest.approx(0.0)
 
-    def test_classify_workout_categories(self):
-        assert classify_workout(distance_km=10.0, avg_pace=5.5, avg_hr=150, speed_cv=0.05) == "Long Run"
-        assert classify_workout(distance_km=5.0, avg_pace=5.0, avg_hr=165, speed_cv=0.32) == "Interval"
-        assert classify_workout(distance_km=5.0, avg_pace=4.6, avg_hr=168, speed_cv=0.05) == "Tempo"
-        assert classify_workout(distance_km=5.0, avg_pace=5.6, avg_hr=148, speed_cv=0.05) == "Easy Run"
+    @pytest.mark.parametrize(
+        "distance_km,avg_pace,avg_hr,speed_cv,expected",
+        [
+            # Slow high-variability walk/jog must NOT be misclassified as Interval
+            (3.17, 9.95, 111, 0.35, "Easy Run"),
+            # Short slow cooldown
+            (0.41, 6.18, 130, 0.20, "Easy Run"),
+            # Short fast 400m interval
+            (0.42, 3.80, 165, 0.10, "Interval"),
+            # 1km fast repeat/test
+            (1.01, 4.63, 175, 0.10, "Interval"),
+            # Medium fast run -> Tempo (not Interval)
+            (2.50, 4.50, 170, 0.10, "Tempo"),
+            # High-HR steady run -> Tempo
+            (5.00, 5.10, 174, 0.08, "Tempo"),
+            # Long run
+            (10.0, 5.80, 155, 0.10, "Long Run"),
+            # Standard easy run
+            (5.00, 5.60, 148, 0.05, "Easy Run"),
+        ],
+    )
+    def test_classify_workout_categories(self, distance_km, avg_pace, avg_hr, speed_cv, expected):
+        assert classify_workout(
+            distance_km=distance_km,
+            avg_pace=avg_pace,
+            avg_hr=avg_hr,
+            speed_cv=speed_cv,
+        ) == expected
