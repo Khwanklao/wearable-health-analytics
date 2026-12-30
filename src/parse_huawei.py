@@ -56,10 +56,12 @@ def compute_cardiac_drift(detail_str: str) -> tuple[float, float]:
 
 
 def classify_workout(distance_km: float, avg_pace: float, avg_hr: float, speed_cv: float) -> str:
-    """Classify running session based on distance, pace, HR, and speed variability."""
+    """Classify running session based on distance, pace, and HR."""
+    # `speed_cv` is kept in the signature for backward compatibility; it is no longer used
+    # because slow walking/cooldown sessions inflate CV when mean speed is low.
     if distance_km >= 7.0:
         return "Long Run"
-    if (not np.isnan(speed_cv) and speed_cv >= 0.28) or (distance_km < 3.0 and avg_pace <= 4.7):
+    if distance_km <= 1.5 and avg_pace <= 4.65:
         return "Interval"
     if avg_pace <= 4.75 or avg_hr >= 172:
         return "Tempo"
