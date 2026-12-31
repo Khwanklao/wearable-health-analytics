@@ -33,7 +33,7 @@ def prepare_ml_dataset(workouts: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFr
         daily_shifted[["date", "pre_run_fitness", "pre_run_fatigue"]],
         on="date",
         how="left",
-    ).sort_values("date").reset_index(drop=True)
+    ).sort_values("date", kind="mergesort").reset_index(drop=True)
 
     return ml_df
 
@@ -50,7 +50,12 @@ def _compute_time_decay_weights(
 
 def train_hr_model(workouts: pd.DataFrame, daily: pd.DataFrame) -> dict:
     """Train a Ridge Regression pipeline with TimeSeriesSplit cross-validation."""
-    ml_df = prepare_ml_dataset(workouts, daily)
+    # Exclude sub-500m / sub-2-min bouts (e.g., 400m repeats) from ML training and CV:
+    # tethered GPS lag and optical HR lag make short-bout session averages noisy.
+    clean_workouts = workouts[
+        (workouts["distance_km"] >= 0.5) & (workouts["duration_min"] >= 2.0)
+    ]
+    ml_df = prepare_ml_dataset(clean_workouts, daily)
     X = ml_df[FEATURES]
     y = ml_df["avg_hr"]
     dates = ml_df["date"]

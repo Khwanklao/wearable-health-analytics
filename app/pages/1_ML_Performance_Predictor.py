@@ -41,6 +41,12 @@ m1, m2, m3 = st.columns(3)
 m1.metric("CV Mean Absolute Error (MAE)", f"±{results['cv_mae']:.2f} bpm")
 m2.metric("CV R² Score", f"{results['cv_r2']:.2f}")
 m3.metric("Training Runs", f"{len(ml_df)} sessions")
+excluded_short = len(workouts) - len(ml_df)
+st.caption(
+    f"Trained on {len(ml_df)} of {len(workouts)} logged runs (distance ≥ 0.5 km & duration ≥ 2.0 min); "
+    f"sub-500m / sub-2-min intervals ({excluded_short} sessions) are retained in the dashboard "
+    "but excluded from ML training due to tethered GPS & optical HR lag."
+)
 
 st.divider()
 

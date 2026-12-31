@@ -143,6 +143,66 @@ class TestParseHuaweiExports:
         assert len(df) == 1
         assert df.iloc[0]["date"] == pd.Timestamp("2026-01-01")
 
+    def test_retains_fast_400m_interval_as_interval(self, tmp_path: Path):
+        records = [
+            _make_record(
+                start_ms=1767225600000,
+                total_distance_m=410.0,  # 0.41 km
+                total_time_ms=99_000.0,  # 1.65 min
+                avg_pace_sec=241.2,      # 4.02 min/km
+                avg_hr=165.0,
+                max_hr=178.0,
+                cadence=162.0,
+            )
+        ]
+        _write_export_file(tmp_path, "motion path detail data 01.json", records)
+
+        df = parse_huawei_exports(tmp_path)
+
+        assert len(df) == 1
+        row = df.iloc[0]
+        assert row["distance_km"] == pytest.approx(0.41)
+        assert row["duration_min"] == pytest.approx(1.65)
+        assert row["avg_pace_min_km"] == pytest.approx(4.02)
+        assert row["workout_type"] == "Interval"
+
+    def test_drops_slow_400m_bout_and_ultra_short_glitches(self, tmp_path: Path):
+        base_ms = 1767225600000
+        day_ms = 86_400_000
+        records = [
+            _make_record(start_ms=base_ms + 0 * day_ms),  # Valid baseline
+            # Slow 400m bout (~9.76 min/km > 4.75) -> dropped
+            _make_record(
+                start_ms=base_ms + 1 * day_ms,
+                total_distance_m=420.0,
+                total_time_ms=246_000.0,  # 4.10 min
+                avg_pace_sec=585.6,       # 9.76 min/km
+                avg_hr=120.0,
+            ),
+            # Ultra-short distance glitch (< 0.35 km) even at fast pace -> dropped
+            _make_record(
+                start_ms=base_ms + 2 * day_ms,
+                total_distance_m=300.0,
+                total_time_ms=72_000.0,   # 1.20 min
+                avg_pace_sec=240.0,       # 4.00 min/km
+                avg_hr=165.0,
+            ),
+            # Ultra-short duration glitch (< 1.0 min) even at fast pace -> dropped
+            _make_record(
+                start_ms=base_ms + 3 * day_ms,
+                total_distance_m=360.0,
+                total_time_ms=54_000.0,   # 0.90 min
+                avg_pace_sec=240.0,       # 4.00 min/km
+                avg_hr=165.0,
+            ),
+        ]
+        _write_export_file(tmp_path, "motion path detail data 01.json", records)
+
+        df = parse_huawei_exports(tmp_path)
+
+        assert len(df) == 1
+        assert df.iloc[0]["date"] == pd.Timestamp("2026-01-01")
+
     def test_deduplicates_duplicate_start_time_across_files(self, tmp_path: Path):
         dup_ms = 1767225600000
         other_ms = dup_ms + 86_400_000
@@ -187,6 +247,11 @@ class TestDetailAndClassificationHelpers:
             (0.42, 3.80, 165, 0.10, "Interval"),
             # 1km fast repeat/test
             (1.01, 4.63, 175, 0.10, "Interval"),
+            # Early-cycle 1km interval within 4.75 pace threshold
+            (1.02, 4.68, 168, 0.10, "Interval"),
+            (1.02, 4.75, 168, 0.10, "Interval"),
+            # Just slower than 4.75 threshold with sub-172 HR -> Easy Run
+            (1.02, 4.76, 168, 0.10, "Easy Run"),
             # Medium fast run -> Tempo (not Interval)
             (2.50, 4.50, 170, 0.10, "Tempo"),
             # High-HR steady run -> Tempo
