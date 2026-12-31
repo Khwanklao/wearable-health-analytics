@@ -192,6 +192,40 @@ class TestPrepareAndTrainHrModel:
         assert "workout_type" not in oof.columns
         assert not oof["residual"].isna().any()
 
+    def test_train_hr_model_excludes_short_sub500m_and_sub2min_bouts(self):
+        base_df = _make_synthetic_workouts(n_runs=60)
+        short_bouts = pd.DataFrame({
+            "date": [
+                pd.Timestamp("2025-07-01"),
+                pd.Timestamp("2025-08-01"),
+                pd.Timestamp("2025-09-01"),
+            ],
+            "workout_type": ["Interval", "Easy Run", "Interval"],
+            "distance_km": [0.41, 0.45, 0.52],
+            "duration_min": [1.65, 2.50, 1.90],
+            "avg_pace_min_km": [4.02, 5.55, 3.65],
+            "avg_hr": [165, 150, 175],
+            "max_hr": [178, 160, 185],
+            "cadence_spm": [162, 160, 170],
+            "cardiac_drift_pct": [1.5, 1.0, 2.0],
+        })
+        combined = pd.concat([base_df, short_bouts], ignore_index=True)
+        workouts, daily = compute_training_load(combined)
+        results = train_hr_model(workouts, daily)
+
+        ml_data = results["data"]
+        oof = results["oof_results"]
+
+        assert len(ml_data) == 60
+        assert (ml_data["distance_km"] >= 0.5).all()
+        assert (ml_data["duration_min"] >= 2.0).all()
+        assert (oof["distance_km"] >= 0.5).all()
+
+        expected_oof_rows = sum(
+            len(test_idx) for _, test_idx in TimeSeriesSplit(n_splits=5).split(range(60))
+        )
+        assert len(oof) == expected_oof_rows
+
 
 def test_get_hr_zone_classifications():
     assert get_hr_zone(115.0, max_hr=200.0) == "Zone 1 (Recovery)"

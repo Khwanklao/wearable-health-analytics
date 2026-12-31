@@ -61,7 +61,7 @@ def classify_workout(distance_km: float, avg_pace: float, avg_hr: float, speed_c
     # because slow walking/cooldown sessions inflate CV when mean speed is low.
     if distance_km >= 7.0:
         return "Long Run"
-    if distance_km <= 1.5 and avg_pace <= 4.65:
+    if distance_km <= 1.5 and avg_pace <= 4.75:
         return "Interval"
     if avg_pace <= 4.75 or avg_hr >= 172:
         return "Tempo"
@@ -107,8 +107,14 @@ def parse_huawei_exports(raw_dir: Path) -> pd.DataFrame:
             max_hr = summary.get("maxHeartRate", 0)
             cadence = summary.get("avgStepRate", 0)
 
-            # กรองเซสชันที่สั้นเกินไปหรือไม่มีข้อมูลชีพจร
-            if distance_km < 0.5 or duration_min < 2.0 or avg_hr < 80:
+            # กรองเซสชันที่สั้นเกินไปหรือไม่มีข้อมูลชีพจร (คง 400m interval ที่วิ่งเร็วไว้สำหรับ Analytics)
+            is_standard_run = distance_km >= 0.5 and duration_min >= 2.0
+            is_short_fast_interval = (
+                distance_km >= 0.35
+                and duration_min >= 1.0
+                and avg_pace_min_km <= 4.75
+            )
+            if avg_hr < 80 or not (is_standard_run or is_short_fast_interval):
                 continue
             if not (2.5 <= avg_pace_min_km <= 12.0):
                 continue
